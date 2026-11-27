@@ -60,6 +60,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       );
     },
     peerNotice: vscode.l10n.t("Spawn is running in another window or app"),
+    reportError: (e) => log.error("Builderforce session unavailable", e instanceof Error ? e : new Error(String(e))),
   });
 
   context.subscriptions.push(

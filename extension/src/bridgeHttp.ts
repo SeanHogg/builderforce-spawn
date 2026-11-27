@@ -16,17 +16,27 @@ export const isObject = (value: unknown): value is Record<string, unknown> =>
  * Is a live Spawn answering on `port` with `token`? Probes `GET /health` (never `/poll`, which would
  * take the peer's queued jobs and mark the plugin connected). Both bridges check the key first and
  * then answer an unknown route 404, so 200 or 404 is our live peer; 401/403 is a different key, and
- * a refusal, a timeout or anything else is a dead peer.
+ * a refusal, a timeout or anything else is a dead peer. A foreign server that answers 404 to
+ * everything would pass that test alone, so the peer must ALSO refuse a deliberately wrong key
+ * with 401: only a server that checks the key first is ours.
  */
-export function peerAlive(port: number, token: string, timeoutMs: number): Promise<boolean> {
+export async function peerAlive(port: number, token: string, timeoutMs: number): Promise<boolean> {
+  const withKey = await probeStatus(port, token, timeoutMs);
+  if (withKey !== 200 && withKey !== 404) return false;
+  return (await probeStatus(port, `${token}-wrong`, timeoutMs)) === 401;
+}
+
+/** The HTTP status `GET /health` answers with `token`, or undefined on a refusal, error or timeout. */
+function probeStatus(port: number, token: string, timeoutMs: number): Promise<number | undefined> {
   return new Promise((resolve) => {
     // `agent: false`: a one-off socket, so a probe never leaves a pooled connection to a server that later goes away.
     const req = http.request({ host: "127.0.0.1", port, path: "/health", agent: false, headers: { [TOKEN_HEADER]: token, connection: "close" } }, (res) => {
       res.destroy();
-      resolve(res.statusCode === 200 || res.statusCode === 404);
+      resolve(res.statusCode);
     });
-    const timer = setTimeout(() => { req.destroy(); resolve(false); }, timeoutMs);
-    req.on("error", () => resolve(false));
+    const timer = setTimeout(() => { req.destroy(); resolve(undefined); }, timeoutMs);
+    // A failed probe IS the answer (nothing is serving); the caller treats it as a dead peer.
+    req.on("error", () => resolve(undefined));
     req.on("close", () => clearTimeout(timer));
     req.end();
   });

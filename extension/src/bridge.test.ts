@@ -82,6 +82,20 @@ describe("bridge", () => {
     }
   });
 
+  it("treats a foreign server that answers 404 to everything as not-a-peer (it must reject a wrong key)", async () => {
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, "bridge.json"), "utf8")) as { port: number; token: string };
+    bridge.close();
+    const foreign = http.createServer((_req, res) => { res.writeHead(404).end(); });
+    await new Promise<void>((resolve) => foreign.listen(saved.port, "127.0.0.1", resolve));
+    try {
+      bridge = await Bridge.start({ dir, probeTimeoutMs: 200 });
+      expect(bridge.peer).toBe(false);
+    } finally {
+      foreign.closeAllConnections();
+      await new Promise((resolve) => foreign.close(resolve));
+    }
+  });
+
   it("takes a new port and rewrites bridge.json when the saved port is held by a dead peer", async () => {
     const saved = JSON.parse(fs.readFileSync(path.join(dir, "bridge.json"), "utf8")) as { port: number; token: string };
     bridge.close();

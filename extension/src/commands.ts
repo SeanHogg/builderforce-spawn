@@ -27,6 +27,8 @@ export interface CommandDeps {
   notifySignedOut(): void;
   /** Shown when another Spawn window or app already owns the Studio bridge (localized). */
   peerNotice: string;
+  /** Receives an error a handler absorbed into a state (e.g. a failed token mint), so it is logged, not lost. */
+  reportError?(error: unknown): void;
 }
 
 /** The sign-in as the window shows it. */
@@ -47,27 +49,41 @@ export function createCommands(deps: CommandDeps): Record<string, CommandHandler
   /** Set once a session was seen, so losing it reads as "you were signed out", not a first visit. */
   let hadSession = false;
 
-  /** A session exists and Spawn itself has not been signed out. The only source of `signed_out`. */
-  const hasSession = async (): Promise<boolean> => {
-    if (deps.localSignOut.isSignedOut()) return false;
-    return Boolean(await deps.token({ silent: true }).catch(() => undefined));
+  /**
+   * Is there a session? `unavailable` is a `getSession` that THREW (the platform could not mint a
+   * token: network, 5xx, 429), which is not the same as `none` (signed out / refused). Only `none`
+   * is a source of `signed_out`.
+   */
+  const probeSession = async (): Promise<"session" | "none" | "unavailable"> => {
+    if (deps.localSignOut.isSignedOut()) return "none";
+    try {
+      return (await deps.token({ silent: true })) ? "session" : "none";
+    } catch (e) {
+      deps.reportError?.(e);
+      return "unavailable";
+    }
   };
 
+  const hasSession = async (): Promise<boolean> => (await probeSession()) === "session";
+
   const requireSignedIn = async (): Promise<void> => {
-    if (!(await hasSession())) throw new SpawnError("signed_out", "not signed in to Spawn");
+    const state = await probeSession();
+    if (state === "unavailable") throw new SpawnError("internal", "Builderforce is unavailable");
+    if (state === "none") throw new SpawnError("signed_out", "not signed in to Spawn");
   };
 
   return {
     async account_state() {
-      const reachable = await deps.client.reachable();
       const web = deps.api.getWebUrl();
+      const probed = await probeSession();
+      const reachable = probed !== "unavailable" && (await deps.client.reachable());
       if (!reachable) {
-        // A mint that failed because the platform is unreachable is not a lost session: report the
+        // A mint that failed because the platform is unavailable is not a lost session: report the
         // session as it was last seen, never `expired`.
-        const signedIn = !deps.localSignOut.isSignedOut() && (hadSession || (await hasSession()));
+        const signedIn = !deps.localSignOut.isSignedOut() && (hadSession || probed === "session");
         return { signedIn, signIn, expired: false, reachable: false, error: null, web };
       }
-      const signedIn = await hasSession();
+      const signedIn = probed === "session";
       if (signedIn) hadSession = true;
       return { signedIn, signIn, expired: !signedIn && hadSession, reachable: true, error: null, web };
     },

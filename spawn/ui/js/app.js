@@ -67,8 +67,9 @@ async function refresh() {
   }
   $("account-pill").hidden = !state.signedIn;
   // The host says the platform cannot be reached (the Tauri app omits this when signed out): the offline gate, not a sign-in.
-  if (state.reachable === false) return renderGate("offline");
+  if (state.reachable === false) return renderGate("offline", state.error ?? undefined);
   if (!state.signedIn) {
+    signedOutRetried = false;
     $("tokens-pill").hidden = true;
     return renderSignIn(state);
   }
