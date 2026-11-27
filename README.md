@@ -1,5 +1,10 @@
 # builderforce-spawn
 
+## Retired (2026-11-27)
+
+The Spawn desktop app is no longer developed or released. Roblox support will return as a project type in the Builderforce editor (the VS Code extension). The `bf-roblox` crate is kept here as the reference for that work. The release workflow was removed.
+
+
 > Part of [Builderforce open source](https://builderforce.ai/open-source): the MIT projects Builderforce.ai is built on.
 
 **Spawn** — build Roblox games by talking. A desktop app plus a Roblox Studio bridge.
