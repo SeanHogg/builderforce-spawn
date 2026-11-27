@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/bf-roblox", "spawn/src-tauri"]
+members = ["crates/bf-vault", "crates/bf-cloud", "crates/bf-roblox", "spawn/src-tauri"]
 
 [workspace.package]
 version = "2026.10.4"

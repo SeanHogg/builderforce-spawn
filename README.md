@@ -1,8 +1,8 @@
 # builderforce-spawn
 
-## Retired (2026-11-27)
+## Direction (2026-11-27)
 
-The Spawn desktop app is no longer developed or released. Roblox support will return as a project type in the Builderforce editor (the VS Code extension). The `bf-roblox` crate is kept here as the reference for that work. The release workflow was removed.
+Spawn will ship inside Synapse, the Builderforce desktop app. `bf-roblox` stays the Roblox Studio bridge. This repo now also owns `bf-cloud` (the builderforce.ai client) and `bf-vault` (the OS credential store). The current desktop app remains documented below until then.
 
 
 > Part of [Builderforce open source](https://builderforce.ai/open-source): the MIT projects Builderforce.ai is built on.

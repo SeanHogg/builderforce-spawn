@@ -4,7 +4,7 @@
 #
 # Windows and macOS only: Roblox Studio runs nowhere else, and Spawn is useless without it.
 #
-# Signing follows builderforce-inference's release.yml exactly: the jobs sign when the secrets exist and
+# Signing uses the shared composite actions in builderforce-inference (.github/actions): the jobs sign when the secrets exist and
 # ship unsigned when they do not, so a release never fails for a missing certificate.
 #   macOS  — APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
 #            APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID (Developer ID + notarization)
@@ -37,9 +37,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # keyring (bf-vault) talks to the Secret Service over D-Bus on Linux, so it needs these to build.
+      - run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
       # The bridge carries Spawn's logic; the app crate is exercised by the build below. bf-cloud
-      # (the account) is a git dependency on builderforce-inference and is tested there.
+      # (the account) lives in this repo and is tested here.
       - run: cargo test -p bf-roblox
+      - run: cargo test -p bf-cloud
 
   tag:
     runs-on: ubuntu-22.04

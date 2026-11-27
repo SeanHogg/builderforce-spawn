@@ -251,7 +251,6 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 [[package]]
 name = "bf-cloud"
 version = "2026.10.4"
-source = "git+https://github.com/SeanHogg/builderforce-inference?branch=main#8138597df580cd25a3f5a8f5076a33aae30aaa90"
 dependencies = [
  "anyhow",
  "bf-vault",
@@ -277,7 +276,6 @@ dependencies = [
 [[package]]
 name = "bf-vault"
 version = "2026.10.4"
-source = "git+https://github.com/SeanHogg/builderforce-inference?branch=main#8138597df580cd25a3f5a8f5076a33aae30aaa90"
 dependencies = [
  "anyhow",
  "keyring",

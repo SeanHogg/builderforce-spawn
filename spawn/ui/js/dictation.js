@@ -2,9 +2,8 @@
 // (the system webview may not). Each final phrase is appended to the text as it stands
 // when the phrase lands, so typing while dictating is never overwritten.
 //
-// Spawn ships its own `ui/` folder, so it cannot import Synapse's copy at runtime; this
-// file is kept identical to builderforce-inference `app/ui/js/chat/dictation.js`, and both follow the
-// shared `useVoiceDictation` the web and editor composers use.
+// Spawn ships its own `ui/` folder, so this file is Spawn's own copy of the brain-ui
+// `useVoiceDictation` core that the web composers use.
 
 function recognitionCtor() {
   return window.SpeechRecognition ?? window.webkitSpeechRecognition ?? null;
