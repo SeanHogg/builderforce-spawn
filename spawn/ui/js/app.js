@@ -55,6 +55,9 @@ function show(name) {
 }
 
 // ── Account ────────────────────────────────────────────────────────────────────────
+/** Set by the one `signed_out` → `refresh()` re-check; cleared by the next successful account read. */
+let signedOutRetried = false;
+
 async function refresh() {
   let state;
   try {
@@ -63,6 +66,8 @@ async function refresh() {
     return renderSignIn({ signIn: { state: "Failed", reason: errorText(err) } });
   }
   $("account-pill").hidden = !state.signedIn;
+  // The host says the platform cannot be reached (the Tauri app omits this when signed out): the offline gate, not a sign-in.
+  if (state.reachable === false) return renderGate("offline");
   if (!state.signedIn) {
     $("tokens-pill").hidden = true;
     return renderSignIn(state);
@@ -70,12 +75,17 @@ async function refresh() {
   stopSignInPoll();
   try {
     const account = await invoke("spawn_account");
+    signedOutRetried = false;
     updateTokens(account.balance);
     if (account.age !== "ok") return renderGate(account.age === "too_young" ? "tooYoung" : "age");
     if (!account.membershipOpen) return renderGate(account.trial?.available ? "trial" : "join");
     renderBuild();
   } catch (err) {
-    if (err?.code === "signed_out") return refresh();
+    // One immediate re-check only: a host that keeps answering signed_out must not loop.
+    if (err?.code === "signed_out" && !signedOutRetried) {
+      signedOutRetried = true;
+      return refresh();
+    }
     renderGate("offline", errorText(err));
   }
 }
@@ -92,9 +102,10 @@ function renderSignIn(state) {
   const btn = $("signin-btn");
   const s = state.signIn || { state: "Idle" };
   if (s.state === "Waiting") {
+    // A host that approves elsewhere (the editor's own prompt) has no code to show: waiting text only.
     box.replaceChildren(
-      Object.assign(document.createElement("p"), { className: "muted", textContent: t("signin.waiting") }),
-      Object.assign(document.createElement("div"), { className: "code", textContent: s.userCode }),
+      Object.assign(document.createElement("p"), { className: "muted", textContent: t(s.userCode ? "signin.waiting" : "signin.waitingApprove") }),
+      ...(s.userCode ? [Object.assign(document.createElement("div"), { className: "code", textContent: s.userCode })] : []),
     );
     btn.textContent = t("signin.cancel");
     btn.onclick = async () => {
@@ -252,9 +263,12 @@ async function send(text) {
 function paintStudio() {
   const pill = $("studio-pill");
   pill.className = `pill ${studio.connected ? "ok" : "warn"}`;
-  pill.textContent = studio.connected
-    ? studio.placeName ? t("studio.connectedTo", { place: studio.placeName }) : t("studio.connected")
-    : studio.pluginInstalled ? t("studio.open") : t("studio.noPlugin");
+  // `note` is a host-localized status (another Spawn window or app owns the Studio bridge).
+  pill.textContent = studio.note
+    ? studio.note
+    : studio.connected
+      ? studio.placeName ? t("studio.connectedTo", { place: studio.placeName }) : t("studio.connected")
+      : studio.pluginInstalled ? t("studio.open") : t("studio.noPlugin");
   const banner = $("errors-banner");
   if (banner) {
     banner.hidden = !studio.errors;

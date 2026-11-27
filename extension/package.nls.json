@@ -1,0 +1,8 @@
+{
+  "extension.description": "Spawn builds Roblox games from what you describe, right inside Roblox Studio. It installs its own Studio plugin and applies each build as one undo step.",
+  "view.container": "Spawn",
+  "view.spawn": "Spawn",
+  "command.open": "Spawn: Open",
+  "command.reinstallPlugin": "Spawn: Reinstall the Studio Plugin",
+  "command.signOut": "Spawn: Sign Out"
+}

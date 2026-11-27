@@ -1,0 +1,8 @@
+{
+  "extension.description": "Spawn baut Roblox-Spiele aus dem, was du beschreibst, direkt in Roblox Studio. Es installiert sein eigenes Studio-Plugin und wendet jeden Bau als einen einzigen Rückgängig-Schritt an.",
+  "view.container": "Spawn",
+  "view.spawn": "Spawn",
+  "command.open": "Spawn: Öffnen",
+  "command.reinstallPlugin": "Spawn: Studio-Plugin neu installieren",
+  "command.signOut": "Spawn: Abmelden"
+}

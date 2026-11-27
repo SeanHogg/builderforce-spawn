@@ -1,0 +1,8 @@
+{
+  "extension.description": "Spawn crea juegos de Roblox a partir de lo que describes, directamente en Roblox Studio. Instala su propio plugin de Studio y aplica cada construcción como un único paso de deshacer.",
+  "view.container": "Spawn",
+  "view.spawn": "Spawn",
+  "command.open": "Spawn: Abrir",
+  "command.reinstallPlugin": "Spawn: Reinstalar el plugin de Studio",
+  "command.signOut": "Spawn: Cerrar sesión"
+}

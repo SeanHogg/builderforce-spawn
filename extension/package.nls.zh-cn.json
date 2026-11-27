@@ -1,0 +1,8 @@
+{
+  "extension.description": "Spawn 根据你的描述直接在 Roblox Studio 中构建 Roblox 游戏。它会自动安装自己的 Studio 插件，并将每次构建作为一步撤销操作应用。",
+  "view.container": "Spawn",
+  "view.spawn": "Spawn",
+  "command.open": "Spawn：打开",
+  "command.reinstallPlugin": "Spawn：重新安装 Studio 插件",
+  "command.signOut": "Spawn：退出登录"
+}

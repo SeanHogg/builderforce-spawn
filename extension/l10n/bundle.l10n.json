@@ -1,0 +1,9 @@
+{
+  "Spawn could not load its window. Reinstall the Spawn extension.": "Spawn could not load its window. Reinstall the Spawn extension.",
+  "The Studio plugin is installed at {0}. Restart Roblox Studio if it was open.": "The Studio plugin is installed at {0}. Restart Roblox Studio if it was open.",
+  "Spawn could not install its Studio plugin: {0}": "Spawn could not install its Studio plugin: {0}",
+  "The Builderforce extension is not installed.": "The Builderforce extension is not installed.",
+  "The installed Builderforce extension is too old for Spawn. Update the Builderforce extension.": "The installed Builderforce extension is too old for Spawn. Update the Builderforce extension.",
+  "You are signed out of Spawn. Your Builderforce account stays signed in and is managed from the Builderforce extension.": "You are signed out of Spawn. Your Builderforce account stays signed in and is managed from the Builderforce extension.",
+  "Spawn is running in another window or app": "Spawn is running in another window or app"
+}

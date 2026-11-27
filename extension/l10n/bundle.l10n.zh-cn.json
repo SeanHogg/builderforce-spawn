@@ -1,0 +1,9 @@
+{
+  "Spawn could not load its window. Reinstall the Spawn extension.": "Spawn 无法加载其窗口。请重新安装 Spawn 扩展。",
+  "The Studio plugin is installed at {0}. Restart Roblox Studio if it was open.": "Studio 插件已安装到 {0}。如果 Roblox Studio 已打开，请重新启动它。",
+  "Spawn could not install its Studio plugin: {0}": "Spawn 无法安装其 Studio 插件：{0}",
+  "The Builderforce extension is not installed.": "未安装 Builderforce 扩展。",
+  "The installed Builderforce extension is too old for Spawn. Update the Builderforce extension.": "已安装的 Builderforce 扩展版本过旧，无法用于 Spawn。请更新 Builderforce 扩展。",
+  "You are signed out of Spawn. Your Builderforce account stays signed in and is managed from the Builderforce extension.": "你已退出 Spawn。你的 Builderforce 账号仍保持登录，并由 Builderforce 扩展管理。",
+  "Spawn is running in another window or app": "Spawn 正在另一个窗口或应用中运行"
+}

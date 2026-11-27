@@ -134,3 +134,28 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+
+  # The Spawn extension (extension/): the same window and Studio bridge as the desktop app, as a
+  # .vsix that Synapse bundles. The Tauri jobs above stay until Synapse ships. Runs after `app`
+  # so the release it attaches to already exists.
+  extension:
+    needs: [tag, app]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install, test, package
+        working-directory: extension
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npm test
+          npx vsce package "${{ needs.tag.outputs.version }}" --no-dependencies --out "spawn-${{ needs.tag.outputs.version }}.vsix"
+      - name: Attach spawn-${{ needs.tag.outputs.version }}.vsix to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ needs.tag.outputs.tag }}" "extension/spawn-${{ needs.tag.outputs.version }}.vsix" --clobber --repo "${{ github.repository }}"
