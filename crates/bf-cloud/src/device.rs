@@ -35,6 +35,22 @@ pub enum DevicePoll {
     Expired,
 }
 
+#[derive(Deserialize)]
+struct Approved {
+    access_key: String,
+    tenant_id: i64,
+}
+
+fn poll_status(status: u16) -> Option<DevicePoll> {
+    match status {
+        428 => Some(DevicePoll::Pending),
+        429 => Some(DevicePoll::SlowDown),
+        403 => Some(DevicePoll::Denied),
+        410 => Some(DevicePoll::Expired),
+        _ => None,
+    }
+}
+
 pub fn start(app: &AppIdentity) -> Result<DeviceStart, CloudError> {
     ureq::post(&format!("{}/api/auth/device/code", gateway_base()))
         .timeout(TIMEOUT)
@@ -45,11 +61,6 @@ pub fn start(app: &AppIdentity) -> Result<DeviceStart, CloudError> {
 }
 
 pub fn poll(device_code: &str) -> Result<DevicePoll, CloudError> {
-    #[derive(Deserialize)]
-    struct Approved {
-        access_key: String,
-        tenant_id: i64,
-    }
     let res = ureq::post(&format!("{}/api/auth/device/token", gateway_base()))
         .timeout(TIMEOUT)
         .send_json(json!({ "device_code": device_code }));
@@ -58,10 +69,30 @@ pub fn poll(device_code: &str) -> Result<DevicePoll, CloudError> {
             let a: Approved = r.into_json().map_err(|e| CloudError::Unreachable(e.to_string()))?;
             Ok(DevicePoll::Approved { key: a.access_key, tenant_id: a.tenant_id })
         }
-        Err(ureq::Error::Status(428, _)) => Ok(DevicePoll::Pending),
-        Err(ureq::Error::Status(429, _)) => Ok(DevicePoll::SlowDown),
-        Err(ureq::Error::Status(403, _)) => Ok(DevicePoll::Denied),
-        Err(ureq::Error::Status(410, _)) => Ok(DevicePoll::Expired),
+        Err(ureq::Error::Status(status, resp)) => match poll_status(status) {
+            Some(outcome) => Ok(outcome),
+            None => Err(CloudError::from_ureq(ureq::Error::Status(status, resp))),
+        },
         Err(e) => Err(CloudError::from_ureq(e)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{poll_status, Approved, DevicePoll, DeviceStart};
+
+    #[test]
+    fn matches_the_shared_device_flow_contract() {
+        let contract = crate::tests::gateway_contract();
+        let start: DeviceStart = serde_json::from_value(contract["deviceCode"].clone()).unwrap();
+        assert_eq!(start.device_code, "dc");
+        assert_eq!(start.verification_uri_complete, "https://app/activate?c=ABCD");
+        let approved: Approved = serde_json::from_value(contract["approved"].clone()).unwrap();
+        assert_eq!((approved.access_key.as_str(), approved.tenant_id), ("fixture-key", 7));
+        let status = |name: &str| contract["pollStatus"][name].as_u64().unwrap() as u16;
+        assert!(matches!(poll_status(status("pending")), Some(DevicePoll::Pending)));
+        assert!(matches!(poll_status(status("slow_down")), Some(DevicePoll::SlowDown)));
+        assert!(matches!(poll_status(status("denied")), Some(DevicePoll::Denied)));
+        assert!(matches!(poll_status(status("expired")), Some(DevicePoll::Expired)));
     }
 }

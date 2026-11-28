@@ -99,10 +99,16 @@ pub fn sign_out(app: &AppIdentity, key: &str) {
 mod tests {
     use super::web_base_of;
 
+    pub(crate) fn gateway_contract() -> serde_json::Value {
+        serde_json::from_str(include_str!("../fixtures/gateway-contract.json")).unwrap()
+    }
+
     #[test]
     fn web_base_drops_the_gateway_path_and_api_prefix() {
-        assert_eq!(web_base_of("https://builderforce.ai/gateway"), "https://builderforce.ai");
-        assert_eq!(web_base_of("https://api.builderforce.ai"), "https://builderforce.ai");
-        assert_eq!(web_base_of("http://localhost:8787/gateway"), "http://localhost:8787");
+        let contract = gateway_contract();
+        for origin in contract["webOrigins"].as_array().unwrap() {
+            assert_eq!(web_base_of(origin["gateway"].as_str().unwrap()), origin["web"].as_str().unwrap());
+        }
+        assert_eq!(crate::session::TENANT_SESSION_TTL_SECONDS, contract["tenantSessionTtlSeconds"].as_u64().unwrap());
     }
 }

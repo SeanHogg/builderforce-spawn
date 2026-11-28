@@ -1,4 +1,5 @@
 use std::fmt;
+use serde_json::Value;
 
 /// Why a call to builderforce.ai did not succeed — split the way the window must react:
 /// a refused key signs out, an unreachable platform keeps the session and says so.
@@ -35,13 +36,27 @@ impl CloudError {
         match err {
             ureq::Error::Status(code, resp) => {
                 let text = resp.into_string().unwrap_or_default();
-                let body = serde_json::from_str::<serde_json::Value>(&text).ok();
-                let field = |name: &str| body.as_ref().and_then(|v| v.get(name)).and_then(|e| e.as_str()).map(str::to_string);
-                let message = field("error").unwrap_or_else(|| text.chars().take(200).collect());
-                CloudError::Status { code, message, reason: field("code") }
+                Self::from_status(code, &text)
             }
             ureq::Error::Transport(t) => CloudError::Unreachable(t.to_string()),
         }
+    }
+
+    fn from_status(code: u16, text: &str) -> Self {
+        let body = serde_json::from_str::<Value>(text).unwrap_or(Value::Null);
+        let error = &body["error"];
+        let message = [&body["message"], &error["message"], error]
+            .into_iter()
+            .filter_map(Value::as_str)
+            .find(|value| !value.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| text.chars().take(200).collect());
+        let reason = [&body["code"], &error["code"]].into_iter().find_map(|value| match value {
+            Value::String(code) => Some(code.clone()),
+            Value::Number(code) => Some(code.to_string()),
+            _ => None,
+        });
+        Self::Status { code, message, reason }
     }
 
     /// The platform's stable refusal code, when it sent one.
@@ -54,5 +69,23 @@ impl CloudError {
 
     pub fn is_unauthorized(&self) -> bool {
         matches!(self, CloudError::Status { code: 401, .. })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CloudError;
+
+    #[test]
+    fn flattens_flat_and_nested_gateway_errors() {
+        let bodies = [
+            r#"{"message":"Retry sign-in","error":"refused","code":"session_stale"}"#,
+            r#"{"error":{"message":"Retry sign-in","code":"session_stale"}}"#,
+        ];
+        for body in bodies {
+            let error = CloudError::from_status(403, body);
+            assert_eq!(error.reason(), Some("session_stale"));
+            assert_eq!(error.to_string(), "Builderforce answered 403: Retry sign-in");
+        }
     }
 }

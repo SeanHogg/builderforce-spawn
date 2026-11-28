@@ -1,6 +1,6 @@
 //! A signed-in session: the `bfk_` key, exchanged for a short-lived workspace token
 //! (`/api/auth/tenant-api-key-token`) and re-scoped to the chosen workspace
-//! (`/api/vscode/tenants/:id/token`) — the platform's client rules. The token is reused
+//! (`/api/auth/workspace-token`) — the platform's client rules. The token is reused
 //! until a minute before it expires; a 401 re-exchanges once; a refused key is
 //! [`CloudError::KeyRejected`], so the window signs out rather than looping.
 
@@ -12,6 +12,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const REFRESH_MARGIN: Duration = Duration::from_secs(60);
+include!("gateway_contract.generated.rs");
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Workspace {
@@ -74,6 +75,15 @@ impl Session {
         req.send_json(body).map_err(CloudError::from_ureq)?.into_json().map_err(|e| CloudError::Unreachable(e.to_string()))
     }
 
+    fn rescope(&self, tenant_id: i64, token: &str) -> Result<Minted, CloudError> {
+        match self.mint(WORKSPACE_TOKEN_PATH, Some(token), json!({ "tenantId": tenant_id })) {
+            Err(CloudError::Status { code: 404, .. }) => {
+                self.mint(&format!("/api/vscode/tenants/{tenant_id}/token"), Some(token), json!({}))
+            }
+            result => result,
+        }
+    }
+
     /// A fresh token for the chosen workspace.
     fn exchange(&self) -> Result<Token, CloudError> {
         let base = match self.mint("/api/auth/tenant-api-key-token", None, json!({ "apiKey": self.key })) {
@@ -84,7 +94,7 @@ impl Session {
         let wanted = self.workspace();
         let minted = match wanted {
             Some(id) if id != base.tenant_id => {
-                match self.mint(&format!("/api/vscode/tenants/{id}/token"), Some(&base.token), json!({})) {
+                match self.rescope(id, &base.token) {
                     Ok(m) => m,
                     // No longer a member there: fall back to the key's own workspace.
                     Err(CloudError::Status { code: 403 | 404, .. }) => {
@@ -100,7 +110,7 @@ impl Session {
             value: minted.token,
             tenant_id: minted.tenant_id,
             user_id: minted.user_id.or(user_id),
-            expires_at: Instant::now() + Duration::from_secs(minted.expires_in.unwrap_or(900)),
+            expires_at: Instant::now() + Duration::from_secs(minted.expires_in.unwrap_or(TENANT_SESSION_TTL_SECONDS)),
         })
     }
 
