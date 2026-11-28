@@ -11,8 +11,8 @@ use std::io::Read;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const REFRESH_MARGIN: Duration = Duration::from_secs(60);
 include!("gateway_contract.generated.rs");
+const REFRESH_MARGIN: Duration = Duration::from_secs(TENANT_SESSION_REFRESH_MARGIN_SECONDS);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Workspace {
@@ -22,6 +22,7 @@ pub struct Workspace {
     pub role: Option<String>,
 }
 
+#[derive(Clone)]
 struct Token {
     value: String,
     tenant_id: i64,
@@ -29,12 +30,16 @@ struct Token {
     expires_at: Instant,
 }
 
+struct SessionState {
+    workspace: Option<i64>,
+    token: Option<Token>,
+    revision: u64,
+}
+
 pub struct Session {
     key: String,
     base: String,
-    /// The workspace the person chose; `None` = the one the key was minted for.
-    workspace: Mutex<Option<i64>>,
-    token: Mutex<Option<Token>>,
+    state: Mutex<SessionState>,
 }
 
 #[derive(Deserialize)]
@@ -43,14 +48,19 @@ struct Minted {
     token: String,
     #[serde(default)]
     expires_in: Option<u64>,
-    tenant_id: i64,
+    #[serde(default)]
+    tenant_id: Option<i64>,
     #[serde(default)]
     user_id: Option<String>,
 }
 
 impl Session {
     pub fn new(key: String, workspace: Option<i64>) -> Self {
-        Self { key, base: gateway_base(), workspace: Mutex::new(workspace), token: Mutex::new(None) }
+        Self {
+            key,
+            base: gateway_base(),
+            state: Mutex::new(SessionState { workspace, token: None, revision: 0 }),
+        }
     }
 
     pub fn key(&self) -> &str {
@@ -59,12 +69,14 @@ impl Session {
 
     /// Work in `id` from now on (the next call re-scopes).
     pub fn set_workspace(&self, id: Option<i64>) {
-        *self.workspace.lock().unwrap() = id;
-        *self.token.lock().unwrap() = None;
+        let mut state = self.state.lock().unwrap();
+        state.workspace = id;
+        state.token = None;
+        state.revision = state.revision.wrapping_add(1);
     }
 
     pub fn workspace(&self) -> Option<i64> {
-        *self.workspace.lock().unwrap()
+        self.state.lock().unwrap().workspace
     }
 
     fn mint(&self, path: &str, bearer: Option<&str>, body: Value) -> Result<Minted, CloudError> {
@@ -84,59 +96,90 @@ impl Session {
         }
     }
 
-    /// A fresh token for the chosen workspace.
-    fn exchange(&self) -> Result<Token, CloudError> {
-        let base = match self.mint("/api/auth/tenant-api-key-token", None, json!({ "apiKey": self.key })) {
-            Err(CloudError::Status { code: 400 | 401, .. }) => return Err(CloudError::KeyRejected),
+    fn exchange_base(&self) -> Result<Minted, CloudError> {
+        match self.mint("/api/auth/tenant-api-key-token", None, json!({ "apiKey": self.key })) {
+            Err(CloudError::Status { code: 400 | 401, .. }) => Err(CloudError::KeyRejected),
+            Ok(ref minted) if !minted.tenant_id.is_some_and(|id| id > 0) || minted.token.is_empty() => {
+                Err(CloudError::Unreachable("Invalid editor key exchange".into()))
+            }
+            other => other,
+        }
+    }
+
+    fn exchange(&self, wanted: Option<i64>) -> Result<Token, CloudError> {
+        let mut base = self.exchange_base()?;
+        let Some(tenant) = wanted.filter(|id| Some(*id) != base.tenant_id) else {
+            return Self::token_from(base, wanted, None);
+        };
+        let minted = match self.rescope(tenant, &base.token) {
+            Err(error) if error.is_unauthorized() || error.reason() == Some("session_stale") => {
+                base = self.exchange_base()?;
+                self.rescope(tenant, &base.token)?
+            }
             other => other?,
         };
-        let user_id = base.user_id.clone();
-        let wanted = self.workspace();
-        let minted = match wanted {
-            Some(id) if id != base.tenant_id => {
-                match self.rescope(id, &base.token) {
-                    Ok(m) => m,
-                    // No longer a member there: fall back to the key's own workspace.
-                    Err(CloudError::Status { code: 403 | 404, .. }) => {
-                        *self.workspace.lock().unwrap() = None;
-                        base
-                    }
-                    Err(e) => return Err(e),
-                }
-            }
-            _ => base,
-        };
+        Self::token_from(minted, Some(tenant), base.user_id)
+    }
+
+    fn token_from(minted: Minted, expected: Option<i64>, user_id: Option<String>) -> Result<Token, CloudError> {
+        let tenant_id = minted.tenant_id.or(expected).filter(|id| *id > 0)
+            .ok_or_else(|| CloudError::Unreachable("Workspace token omitted its workspace".into()))?;
+        if minted.token.is_empty() || expected.is_some_and(|id| id != tenant_id) {
+            return Err(CloudError::Unreachable("Invalid workspace token".into()));
+        }
         Ok(Token {
             value: minted.token,
-            tenant_id: minted.tenant_id,
+            tenant_id,
             user_id: minted.user_id.or(user_id),
             expires_at: Instant::now() + Duration::from_secs(minted.expires_in.unwrap_or(TENANT_SESSION_TTL_SECONDS)),
         })
     }
 
-    fn bearer(&self) -> Result<(String, i64), CloudError> {
-        let mut slot = self.token.lock().unwrap();
-        if let Some(t) = slot.as_ref() {
-            if t.expires_at > Instant::now() + REFRESH_MARGIN {
-                return Ok((t.value.clone(), t.tenant_id));
+    fn bearer(&self, rejected: Option<(&Token, u64)>) -> Result<(Token, u64), CloudError> {
+        let mut state = self.state.lock().unwrap();
+        if let Some((_, revision)) = rejected {
+            if revision != state.revision {
+                return Err(CloudError::Status {
+                    code: 409, message: "Workspace changed while refreshing the session".into(),
+                    reason: Some("workspace_changed".into()),
+                });
             }
         }
-        let t = self.exchange()?;
-        let out = (t.value.clone(), t.tenant_id);
-        *slot = Some(t);
-        Ok(out)
+        if let Some(token) = state.token.as_ref() {
+            let needs_refresh = rejected.is_some_and(|(previous, _)| previous.value == token.value);
+            if !needs_refresh && token.expires_at > Instant::now() + REFRESH_MARGIN {
+                return Ok((token.clone(), state.revision));
+            }
+        }
+        let token = self.exchange(state.workspace)?;
+        if rejected.is_some_and(|(previous, _)| previous.tenant_id != token.tenant_id) {
+            return Err(CloudError::Status {
+                code: 409, message: "Workspace changed while refreshing the session".into(),
+                reason: Some("workspace_changed".into()),
+            });
+        }
+        state.token = Some(token.clone());
+        Ok((token, state.revision))
+    }
+
+    fn with_bearer<T>(&self, send: impl Fn(&str) -> Result<T, CloudError>) -> Result<T, CloudError> {
+        let (token, revision) = self.bearer(None)?;
+        match send(&token.value) {
+            Err(error) if error.is_unauthorized() => {
+                let (fresh, _) = self.bearer(Some((&token, revision)))?;
+                send(&fresh.value)
+            }
+            other => other,
+        }
     }
 
     /// The workspace the session is working in now, and the person's id.
     pub fn who(&self) -> Result<(i64, Option<String>), CloudError> {
-        self.bearer()?;
-        let slot = self.token.lock().unwrap();
-        let t = slot.as_ref().ok_or(CloudError::SignedOut)?;
-        Ok((t.tenant_id, t.user_id.clone()))
+        let (token, _) = self.bearer(None)?;
+        Ok((token.tenant_id, token.user_id))
     }
 
-    fn send(&self, method: &str, path: &str, body: Option<&Value>, timeout: Duration) -> Result<Value, CloudError> {
-        let (token, _) = self.bearer()?;
+    fn send(&self, token: &str, method: &str, path: &str, body: Option<&Value>, timeout: Duration) -> Result<Value, CloudError> {
         let req = ureq::request(method, &format!("{}{path}", self.base))
             .timeout(timeout)
             .set("authorization", &format!("Bearer {token}"))
@@ -157,20 +200,13 @@ impl Session {
 
     /// [`Session::api`] for a call the platform takes longer over (training, audits).
     pub fn api_with_timeout(&self, method: &str, path: &str, body: Option<Value>, timeout: Duration) -> Result<Value, CloudError> {
-        match self.send(method, path, body.as_ref(), timeout) {
-            Err(e) if e.is_unauthorized() => {
-                *self.token.lock().unwrap() = None;
-                self.send(method, path, body.as_ref(), timeout)
-            }
-            other => other,
-        }
+        self.with_bearer(|token| self.send(token, method, path, body.as_ref(), timeout))
     }
 
     /// Download a file the platform API serves (a model artifact), as the signed-in person,
     /// up to `max_bytes`. A 401 re-exchanges the token once.
     pub fn api_bytes(&self, path: &str, max_bytes: u64, timeout: Duration) -> Result<Vec<u8>, CloudError> {
-        let fetch = || -> Result<Vec<u8>, CloudError> {
-            let (token, _) = self.bearer()?;
+        self.with_bearer(|token| {
             let resp = ureq::get(&format!("{}{path}", self.base))
                 .timeout(timeout)
                 .set("authorization", &format!("Bearer {token}"))
@@ -182,18 +218,17 @@ impl Session {
                 return Err(CloudError::Status { code: 413, message: format!("{path} is larger than {max_bytes} bytes"), reason: None });
             }
             Ok(buf)
-        };
-        match fetch() {
-            Err(e) if e.is_unauthorized() => {
-                *self.token.lock().unwrap() = None;
-                fetch()
-            }
-            other => other,
-        }
+        })
     }
 
     pub fn workspaces(&self) -> Result<Vec<Workspace>, CloudError> {
-        let v = self.api("GET", "/api/vscode/tenants", None)?;
+        let base = self.exchange_base()?;
+        let v = match self.send(&base.token, "GET", "/api/tenants", None, TIMEOUT) {
+            Err(CloudError::Status { code: 404, .. }) => {
+                self.send(&base.token, "GET", "/api/vscode/tenants", None, TIMEOUT)?
+            }
+            other => other?,
+        };
         Ok(serde_json::from_value(v.get("tenants").cloned().unwrap_or(Value::Array(vec![]))).unwrap_or_default())
     }
 
@@ -210,5 +245,40 @@ impl Session {
             Err(ureq::Error::Status(401, _)) => Err(CloudError::KeyRejected),
             other => other.map_err(CloudError::from_ureq),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_workspace_in_minted_credentials() {
+        let fixtures: Value = serde_json::from_str(include_str!("../fixtures/gateway-contract.json")).unwrap();
+        for case in fixtures["workspaceTokens"].as_array().unwrap() {
+            let minted: Minted = serde_json::from_value(case["body"].clone()).unwrap();
+            let expected = case["expectedTenant"].as_i64();
+            let token = Session::token_from(minted, expected, None);
+            assert_eq!(token.ok().map(|value| value.tenant_id), case["resolvedTenant"].as_i64());
+        }
+    }
+
+    #[test]
+    fn drops_a_refresh_after_workspace_selection_changes() {
+        let session = Session::new("fixture".into(), Some(7));
+        session.state.lock().unwrap().token = Some(Token {
+            value: "fixture-token".into(),
+            tenant_id: 7,
+            user_id: None,
+            expires_at: Instant::now() + Duration::from_secs(3600),
+        });
+        let calls = std::cell::Cell::new(0);
+        let result: Result<(), CloudError> = session.with_bearer(|_| {
+            calls.set(calls.get() + 1);
+            session.set_workspace(Some(9));
+            Err(CloudError::Status { code: 401, message: "expired".into(), reason: None })
+        });
+        assert_eq!(calls.get(), 1);
+        assert_eq!(result.unwrap_err().reason(), Some("workspace_changed"));
     }
 }

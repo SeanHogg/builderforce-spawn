@@ -48,14 +48,24 @@ pub const SPAWN: AppIdentity = AppIdentity { client: "spawn", key_entry: "builde
 
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(20);
 
-/// The gateway every API and LLM call goes through: `BUILDERFORCE_URL` (or the older
-/// `SYNAPSE_BUILDERFORCE_URL`), else production: the same default every
-/// Builderforce client uses, so all reach the same place.
+/// The gateway for API and LLM calls. The older settings name is read for compatibility.
 pub fn gateway_base() -> String {
-    ["BUILDERFORCE_URL", "SYNAPSE_BUILDERFORCE_URL"]
-        .iter()
-        .find_map(|name| std::env::var(name).ok().filter(|s| !s.trim().is_empty()))
+    static WARN_LEGACY: std::sync::Once = std::sync::Once::new();
+    let read = |key: &str| std::env::var(key).ok().filter(|s| !s.trim().is_empty());
+    read(session::BUILDERFORCE_URL_ENV)
+        .or_else(|| {
+            let legacy = read(session::LEGACY_SPAWN_URL_ENV)?;
+            WARN_LEGACY.call_once(|| {
+                eprintln!(
+                    "{} is deprecated. Use {}.",
+                    session::LEGACY_SPAWN_URL_ENV,
+                    session::BUILDERFORCE_URL_ENV
+                );
+            });
+            Some(legacy)
+        })
         .unwrap_or_else(|| session::EDITOR_GATEWAY_BASE.into())
+        .trim()
         .trim_end_matches('/')
         .to_string()
 }
@@ -67,10 +77,17 @@ pub fn web_base() -> String {
 }
 
 fn web_base_of(gateway: &str) -> String {
-    let (scheme, rest) = gateway.split_once("://").unwrap_or(("https", gateway));
-    let host = rest.split('/').next().unwrap_or(rest);
-    let host = host.strip_prefix("api.").unwrap_or(host);
-    format!("{scheme}://{host}")
+    let fallback = session::BUILDERFORCE_WEB_ORIGIN;
+    let Ok(mut origin) = url::Url::parse(gateway) else {
+        return fallback.into();
+    };
+    if !matches!(origin.scheme(), "http" | "https") {
+        return fallback.into();
+    }
+    if let Some(host) = origin.host_str().and_then(|host| host.strip_prefix("api.")).map(str::to_owned) {
+        let _ = origin.set_host(Some(&host));
+    }
+    origin.origin().ascii_serialization()
 }
 
 /// The app's saved sign-in key, if any.
