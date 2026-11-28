@@ -55,7 +55,7 @@ pub fn gateway_base() -> String {
     ["BUILDERFORCE_URL", "SYNAPSE_BUILDERFORCE_URL"]
         .iter()
         .find_map(|name| std::env::var(name).ok().filter(|s| !s.trim().is_empty()))
-        .unwrap_or_else(|| "https://builderforce.ai/gateway".into())
+        .unwrap_or_else(|| session::EDITOR_GATEWAY_BASE.into())
         .trim_end_matches('/')
         .to_string()
 }
