@@ -1,0 +1,10 @@
+project: builderforce-spawn
+files: 90
+languages: ".rs:17, .json:16, .ts:15, .png:15, .js:9, .toml:5, (none):2, .md:2"
+subProjects:
+  - (root)
+  - crates/bf-cloud
+  - crates/bf-roblox
+  - crates/bf-vault
+  - extension
+  - spawn/src-tauri
