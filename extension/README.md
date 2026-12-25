@@ -32,3 +32,7 @@ npm run package     # .vsix (the release workflow passes the version)
 
 Strings: `package.nls*.json` for the manifest, `l10n/bundle.l10n*.json` for `vscode.l10n.t`, in
 en, de, es, fr and zh-cn. The window's own strings live in `../spawn/ui/js/locales`.
+
+## License
+
+MIT © 2026 Sean Hogg. You may use, change and sell this code. Any copy, or substantial part of it, must keep the copyright notice and permission notice in [LICENSE](../LICENSE) (`scripts/copy-assets.mjs` copies it into the `.vsix`).
