@@ -25,6 +25,9 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": {
+      "../../LICENSE": "LICENSE"
+    },
     "category": "DeveloperTool",
     "shortDescription": "Build Roblox games by talking",
     "longDescription": "Spawn builds Roblox games from what you describe. It installs its own Roblox Studio plugin, reads the place you have open, and applies each build as one undo step. For creators 13 and up; a Spawn membership is required.",
