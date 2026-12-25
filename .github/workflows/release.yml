@@ -43,6 +43,21 @@ jobs:
       # (the account) lives in this repo and is tested here.
       - run: cargo test -p bf-roblox
       - run: cargo test -p bf-cloud
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The licence files, checked before anything is tagged or released: LICENSE and THIRD_PARTY_NOTICES are what the
+      # installers bundle, and the notices list exactly the crates Cargo.lock puts in the app. The shared action brings
+      # cargo-about and the shared rules, and runs this repo's scripts/crate-notices.mjs --check.
+      - name: Licence tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/crate-notices.test.mjs
+          cd extension
+          npm install --no-audit --no-fund
+          npx vitest run src/license.test.ts
+      - uses: SeanHogg/builderforce-inference/.github/actions/crate-notices@b8e5b116fde6f93630bc131bb5c62c5068057e4a
 
   tag:
     runs-on: ubuntu-22.04

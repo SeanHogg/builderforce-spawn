@@ -20,10 +20,14 @@ describe("licence", () => {
     expect(read("extension/scripts/copy-assets.mjs")).toContain('path.join(repo, "LICENSE"), path.join(root, "LICENSE")');
   });
 
-  it("regression: the desktop installers bundle LICENSE", () => {
-    // regression: tauri.conf.json named no licence, so the installers carried none.
+  it("regression: the desktop installers bundle LICENSE and THIRD_PARTY_NOTICES", () => {
+    // regression: tauri.conf.json named no licence, so the installers carried none; then only ours, and none for the Rust crates.
     const { resources } = JSON.parse(read("spawn/src-tauri/tauri.conf.json")).bundle;
-    expect(resources).toEqual({ "../../LICENSE": "LICENSE" });
-    for (const source of Object.keys(resources)) expect(existsSync(join(repo, "spawn/src-tauri", source))).toBe(true);
+    expect(resources).toEqual({ "../../LICENSE": "LICENSE", "../../THIRD_PARTY_NOTICES": "THIRD_PARTY_NOTICES" });
+    for (const source of Object.keys(resources)) {
+      const file = join(repo, "spawn/src-tauri", source);
+      expect(existsSync(file)).toBe(true);
+      expect(readFileSync(file, "utf8").trim()).not.toBe("");
+    }
   });
 });

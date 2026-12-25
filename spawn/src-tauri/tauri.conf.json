@@ -26,7 +26,8 @@
     "active": true,
     "targets": "all",
     "resources": {
-      "../../LICENSE": "LICENSE"
+      "../../LICENSE": "LICENSE",
+      "../../THIRD_PARTY_NOTICES": "THIRD_PARTY_NOTICES"
     },
     "category": "DeveloperTool",
     "shortDescription": "Build Roblox games by talking",
