@@ -43,25 +43,13 @@ jobs:
       # (the account) lives in this repo and is tested here.
       - run: cargo test -p bf-roblox
       - run: cargo test -p bf-cloud
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      # The licence files, checked before anything is tagged or released: LICENSE and THIRD_PARTY_NOTICES are what the
-      # installers bundle, and the notices list exactly the crates Cargo.lock puts in the app. The shared action brings
-      # cargo-about and the shared rules, and runs this repo's scripts/crate-notices.mjs --check.
-      - name: Licence tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          node --test scripts/crate-notices.test.mjs
-          cd extension
-          npm install --no-audit --no-fund
-          npx vitest run src/license.test.ts
-      - uses: SeanHogg/builderforce-inference/.github/actions/crate-notices@b8e5b116fde6f93630bc131bb5c62c5068057e4a
+
+  licences:
+    uses: ./.github/workflows/licences.yml
 
   tag:
     runs-on: ubuntu-22.04
-    needs: test
+    needs: [test, licences]
     outputs:
       tag: ${{ steps.t.outputs.tag }}
       version: ${{ steps.t.outputs.version }}
@@ -112,6 +100,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: spawn-${{ matrix.target }}
+      # Every binary links the Rust library of the toolchain that builds it, so its notices are added here, not committed.
+      - uses: actions/checkout@v4
+        with:
+          repository: SeanHogg/builderforce-inference
+          ref: 8c4e0b0765510637bc016621ca3cab434536a44d
+          path: builderforce-inference
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Add the Rust standard library notices
+        env:
+          BFI_REPO: ${{ github.workspace }}/builderforce-inference
+        run: node scripts/crate-notices.mjs --std
       # Signs when Azure Trusted Signing or .pfx secrets exist (see builderforce-inference/.github/actions/windows-signing).
       - name: Windows signing
         if: runner.os == 'Windows'

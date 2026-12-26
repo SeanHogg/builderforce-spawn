@@ -1,10 +1,11 @@
 // What THIRD_PARTY_NOTICES holds and what CI checks. No cargo needed here: `crate-notices.mjs --check`, which the
 // release workflow runs, holds the file to Cargo.lock.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { EMBEDDED, embeddedProblems, EXCEPTIONS, NOTICES, sharedRoot, TARGETS, thirdParty } from "./crate-notices.mjs";
+import { BUILD_ONLY, EMBEDDED, embeddedProblems, EXCEPTIONS, NOTICES, sharedRoot, TARGETS, textTables, thirdParty, UNREPORTED, unreportedRecords, UPSTREAM } from "./crate-notices.mjs";
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
@@ -42,10 +43,72 @@ test("the excepted crates are the published, unmodified ones Cargo.lock names", 
 test("regression: the release checks the notices and the licence test before it tags, for the targets it builds", () => {
   // regression: license.test.ts ran in the extension job, after the installers were released.
   const workflow = read(".github/workflows/release.yml");
-  const job = workflow.slice(workflow.indexOf("\n  test:"), workflow.indexOf("\n  tag:"));
-  assert.match(job, /builderforce-inference\/\.github\/actions\/crate-notices@[0-9a-f]{40}/);
-  assert.match(job, /vitest run src\/license\.test\.ts/);
+  const licences = read(".github/workflows/licences.yml");
+  assert.match(workflow, /\n {2}licences:\n {4}uses: \.\/\.github\/workflows\/licences\.yml\n/);
+  assert.match(workflow, /\n {2}tag:\n[^]*?needs: \[test, licences\]/);
+  assert.match(licences, /\n {2}workflow_call:\n {2}push:/);
+  assert.match(licences, /node --test scripts\/crate-notices\.test\.mjs/);
+  assert.match(licences, /vitest run src\/license\.test\.ts/);
+  // One commit of builderforce-inference gives the rules, for the check and for the installers.
+  const pins = [...`${workflow}${licences}`.matchAll(/(?:crate-notices@|repository: SeanHogg\/builderforce-inference\n\s+ref: )(\S+)/g)].map((match) => match[1]);
+  assert.equal(pins.length, 2);
+  assert.equal(new Set(pins).size, 1);
+  assert.match(pins[0], /^[0-9a-f]{40}$/);
   assert.deepEqual([...workflow.matchAll(/^\s+target:\s*(\S+)\s*$/gm)].map((match) => match[1]).sort(), [...TARGETS].sort());
+});
+
+test("regression: each installer gets the notices of the Rust library, before it is built", () => {
+  // regression: every binary links the standard library, and the notices named only the crates.
+  const workflow = read(".github/workflows/release.yml");
+  const app = workflow.slice(workflow.indexOf("\n  app:"), workflow.indexOf("\n  extension:"));
+  const at = ["dtolnay/rust-toolchain@stable", "node scripts/crate-notices.mjs --std", "tauri-apps/tauri-action@"].map((step) => app.indexOf(step));
+  assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], at.join());
+  // Never committed: the text depends on the toolchain.
+  assert.equal(read(NOTICES).includes("[[ begin: Rust standard library notices ]]"), false);
+});
+
+test("MPL-2.0 crates that only the build uses have no exception and are not in the notices", () => {
+  const notices = read(NOTICES);
+  for (const { crate } of BUILD_ONLY) {
+    assert.equal(EXCEPTIONS.some((entry) => entry.crate === crate), false, crate);
+    assert.equal(notices.includes(`\n  ${crate} `), false, crate);
+  }
+});
+
+test("regression: the crates cargo-about does not report are in the notices, with all their texts", () => {
+  // regression: security-framework is in the macOS app and stood nowhere.
+  const notices = read(NOTICES);
+  for (const { crate, version, license } of UNREPORTED) assert.ok(notices.includes(`\n  ${crate} ${version}  ${license}  (spawn)\n`), crate);
+  assert.match(notices, /^security-framework 3\.7\.0: its THIRD_PARTY$/m);
+  const table = [{ crate: "a", version: "1.0.0", license: "MIT" }];
+  const packages = [{ name: "a", version: "1.0.0", license: "MIT OR Apache-2.0", source: "registry", manifest_path: "/a/Cargo.toml", authors: [], repository: null }];
+  const [record] = unreportedRecords([], packages, table);
+  assert.deepEqual([record.name, record.licenseId, record.found, record.artefact], ["a", "MIT", false, "spawn"]);
+  assert.throws(() => unreportedRecords([{ name: "a", version: "1.0.0" }], packages, table), /cargo-about reports a 1\.0\.0 now/);
+  assert.throws(() => unreportedRecords([], [{ ...packages[0], version: "2.0.0" }], table), /is not in Cargo\.lock any more/);
+  assert.throws(() => unreportedRecords([], [{ ...packages[0], license: "GPL-3.0" }], table), /declares GPL-3\.0, not MIT/);
+});
+
+test("regression: a crate published without a licence file has its repository's text", () => {
+  // regression: those crates had a template text and their authors' names instead of the copyright line.
+  const notices = read(NOTICES);
+  assert.equal(notices.includes("has no licence file. This is the standard text"), false);
+  for (const holder of ["Copyright (c) 2016 Dropbox, Inc.", "Copyright (c) 2021 Bill Avery"]) assert.ok(notices.includes(holder), holder);
+  for (const { file, sha256 } of UPSTREAM.filter((entry) => entry.file !== "objc2.txt")) {
+    assert.equal(createHash("sha256").update(read(`scripts/crate-license-texts/${file}`)).digest("hex"), sha256, file);
+  }
+});
+
+test("textTables: the shared entries of the crates we have, and our own", () => {
+  const shared = {
+    EXTRA_FILES: [{ crate: "a", version: "1" }, { crate: "b", version: "1" }],
+    NOT_SHIPPED: [{ crate: "b", version: "1" }],
+    UPSTREAM: [{ crates: ["a 1", "c 1"], file: "x" }, { crates: ["c 1"], file: "y" }],
+  };
+  const tables = textTables([{ name: "a", version: "1" }], shared, "/shared", [{ crates: ["d 1"], file: "z" }]);
+  assert.deepEqual(tables.extra, [{ crate: "a", version: "1" }]);
+  assert.deepEqual(tables.notShipped, []);
+  assert.deepEqual(tables.upstream, [{ crates: ["a 1"], file: "x" }, { crates: ["d 1"], file: "z" }]);
 });
 
 test("thirdParty drops this repo's own crates only", () => {

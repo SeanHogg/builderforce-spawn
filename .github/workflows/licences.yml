@@ -1,0 +1,44 @@
+# The licence files, checked on every push that can change them and, before anything is tagged, by release.yml: LICENSE and
+# THIRD_PARTY_NOTICES are what the installers bundle, and the notices list exactly the crates Cargo.lock puts in the app.
+# It builds and publishes nothing.
+name: Licences
+
+on:
+  workflow_call:
+  push:
+    branches: [main, 'bench/**']
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '**/Cargo.toml'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES'
+      - 'scripts/**'
+      - 'extension/package.json'
+      - 'extension/scripts/copy-assets.mjs'
+      - 'extension/src/license.test.ts'
+      - 'spawn/src-tauri/tauri.conf.json'
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Licence tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/crate-notices.test.mjs
+          cd extension
+          npm install --no-audit --no-fund
+          npx vitest run src/license.test.ts
+      # Brings cargo-about and the shared rules, and runs this repo's scripts/crate-notices.mjs --check.
+      - uses: SeanHogg/builderforce-inference/.github/actions/crate-notices@8c4e0b0765510637bc016621ca3cab434536a44d
