@@ -23,9 +23,10 @@ export const NOTICES = "THIRD_PARTY_NOTICES";
 export const TARGETS = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin", "x86_64-apple-darwin"];
 
 /**
- * MPL-2.0 crates that only Tauri's build script and macros use, so they are not in the app. cargo-about reads their
- * licence before it is known what is built in, so it has to be told; one that is built in after all fails as an MPL-2.0
- * crate without an exception. This finds none of them for any of the TARGETS (the check runs it, by the shared `cargoTree`):
+ * MPL-2.0 crates that are not in the app on any of the TARGETS: Tauri's build script and macros use them, and wry on
+ * Android, which we don't ship, compiles them in (wry → dom_query → cssparser, selectors → dtoa-short). cargo-about reads
+ * their licence before it is known what is built in, so it has to be told; one that is built in after all fails as an
+ * MPL-2.0 crate without an exception. This finds none of them (the check runs it, by the shared `cargoTree`):
  *   cargo tree --locked --edges normal,no-proc-macro --prefix none --format {p} -p spawn --target <target>
  */
 export const BUILD_ONLY = ["cssparser", "dtoa-short", "selectors"].map((crate) => ({ crate, license: "MPL-2.0" }));
@@ -114,6 +115,12 @@ export function unreportedRecords(records, packages, table = UNREPORTED) {
   });
 }
 
+/** BUILD_ONLY entries that cargo-about's whole report no longer has under that licence. */
+export function buildOnlyProblems(reported, table = BUILD_ONLY) {
+  return table.filter(({ crate, license }) => !reported.some((record) => record.name === crate && record.licenseId === license))
+    .map(({ crate, license }) => `no ${license} crate ${crate} is reported any more: remove it from BUILD_ONLY in scripts/crate-notices.mjs`);
+}
+
 /** The shared tables (`crate-texts.mjs`) cut to the crates in `records`, and our own additions: what `completeTexts` takes. */
 export function textTables(records, texts, sharedDir, upstream = UPSTREAM) {
   const names = new Set(records.map((record) => record.name));
@@ -156,6 +163,8 @@ function collect(shared) {
     const targets = TARGETS.flatMap((target) => ["--target", target]);
     run(cargoAbout, ["generate", "--format", "json", "--locked", "--fail", "-c", config, "-m", join(REPO, "spawn/src-tauri/Cargo.toml"), ...targets, "-o", report]);
     const records = shared.recordsOf(JSON.parse(readFileSync(report, "utf8")), "spawn");
+    const stale = buildOnlyProblems(records);
+    if (stale.length) throw new Error(stale.join("\n"));
     const { packages } = JSON.parse(run("cargo", ["metadata", "--locked", "--format-version", "1"]));
     return shared.builtRecords([...records, ...unreportedRecords(records, packages)], shared.cargoTree({ crate: "spawn", targets: TARGETS }, { cwd: REPO }));
   } finally {

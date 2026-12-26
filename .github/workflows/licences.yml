@@ -42,3 +42,14 @@ jobs:
           npx vitest run src/license.test.ts
       # Brings cargo-about and the shared rules, and runs this repo's scripts/crate-notices.mjs --check.
       - uses: SeanHogg/builderforce-inference/.github/actions/crate-notices@8c4e0b0765510637bc016621ca3cab434536a44d
+      # As the installer jobs do, on the current stable: a Rust copyright page the script can't read stops here, before one
+      # installer is published and another is not. After the check, which compares the committed file.
+      - uses: actions/checkout@v4
+        with:
+          repository: SeanHogg/builderforce-inference
+          ref: 8c4e0b0765510637bc016621ca3cab434536a44d
+          path: builderforce-inference
+      - name: Add the Rust standard library notices
+        env:
+          BFI_REPO: ${{ github.workspace }}/builderforce-inference
+        run: node scripts/crate-notices.mjs --std

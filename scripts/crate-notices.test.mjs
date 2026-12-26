@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { BUILD_ONLY, EMBEDDED, embeddedProblems, EXCEPTIONS, NOTICES, sharedRoot, TARGETS, textTables, thirdParty, UNREPORTED, unreportedRecords, UPSTREAM } from "./crate-notices.mjs";
+import { BUILD_ONLY, buildOnlyProblems, EMBEDDED, embeddedProblems, EXCEPTIONS, NOTICES, sharedRoot, TARGETS, textTables, thirdParty, UNREPORTED, unreportedRecords, UPSTREAM } from "./crate-notices.mjs";
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
@@ -51,7 +51,7 @@ test("regression: the release checks the notices and the licence test before it 
   assert.match(licences, /vitest run src\/license\.test\.ts/);
   // One commit of builderforce-inference gives the rules, for the check and for the installers.
   const pins = [...`${workflow}${licences}`.matchAll(/(?:crate-notices@|repository: SeanHogg\/builderforce-inference\n\s+ref: )(\S+)/g)].map((match) => match[1]);
-  assert.equal(pins.length, 2);
+  assert.equal(pins.length, 3);
   assert.equal(new Set(pins).size, 1);
   assert.match(pins[0], /^[0-9a-f]{40}$/);
   assert.deepEqual([...workflow.matchAll(/^\s+target:\s*(\S+)\s*$/gm)].map((match) => match[1]).sort(), [...TARGETS].sort());
@@ -65,6 +65,21 @@ test("regression: each installer gets the notices of the Rust library, before it
   assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], at.join());
   // Never committed: the text depends on the toolchain.
   assert.equal(read(NOTICES).includes("[[ begin: Rust standard library notices ]]"), false);
+});
+
+test("regression: the Rust library notices are tried before a tag, after the committed file was checked", () => {
+  // regression: --std first ran in the installer jobs, where one target can fail while the others publish.
+  const licences = read(".github/workflows/licences.yml");
+  const at = ["/.github/actions/crate-notices@", "repository: SeanHogg/builderforce-inference", "run: node scripts/crate-notices.mjs --std"].map((step) => licences.indexOf(step));
+  assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], at.join());
+});
+
+test("regression: a BUILD_ONLY entry that nothing uses any more stops the check", () => {
+  // regression: EXCEPTIONS and UNREPORTED reported a stale entry, BUILD_ONLY kept it.
+  const reported = BUILD_ONLY.map(({ crate, license }) => ({ name: crate, licenseId: license }));
+  assert.deepEqual(buildOnlyProblems(reported), []);
+  assert.match(buildOnlyProblems(reported.slice(1)).join(), new RegExp(`no MPL-2\\.0 crate ${BUILD_ONLY[0].crate} is reported any more`));
+  assert.equal(buildOnlyProblems(reported.map((record) => ({ ...record, licenseId: "MIT" }))).length, BUILD_ONLY.length);
 });
 
 test("MPL-2.0 crates that only the build uses have no exception and are not in the notices", () => {
